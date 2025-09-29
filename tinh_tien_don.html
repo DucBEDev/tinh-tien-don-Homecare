@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Test tiền đơn & tiền người giúp việc</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; max-width:980px; margin:20px auto; padding:10px; }
+    h1 { font-size:1.3rem; margin-bottom:0.2rem;}
+    label { display:block; margin-top:8px; font-weight:600; }
+    input[type="number"], select { width:160px; padding:6px; margin-right:8px; }
+    .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:6px; }
+    .card { border:1px solid #ddd; padding:12px; border-radius:8px; margin-top:12px; background:#fafafa; }
+    .btn { padding:8px 12px; cursor:pointer; border:none; border-radius:6px; background:#1976d2; color:white; }
+    .btn.secondary { background:#666; }
+    .result { font-size:1.05rem; margin-top:10px; }
+    pre { background:#222; color:#fff; padding:10px; border-radius:6px; overflow:auto; }
+  </style>
+</head>
+<body>
+  <h1>Máy tính tiền đơn & tiền lương người giúp việc</h1>
+  <p>Nhập các tham số rồi bấm <strong>Tính</strong>. Có preset ví dụ dựa trên file mẫu để thử nhanh. (Đơn vị: VNĐ, giờ)</p>
+
+  <div class="card">
+    <label>Preset mẫu (bấm để load tham số):</label>
+    <select id="preset">
+      <option value="">— Chọn preset —</option>
+      <option value="1">Trường hợp 1: Ngày thường, không ngoài giờ</option>
+      <option value="2">Trường hợp 2: Ngày thường, ngoài giờ 2h</option>
+      <option value="3">Trường hợp 3: Ngày lễ, không ngoài giờ</option>
+      <option value="4">Trường hợp 4: Ngày lễ, ngoài giờ 2h</option>
+      <option value="5">Trường hợp 5: Cuối tuần, không ngoài giờ</option>
+      <option value="6">Trường hợp 6: Cuối tuần, ngoài giờ 2h</option>
+    </select>
+    <button class="btn secondary" id="resetBtn">Reset</button>
+
+    <div style="margin-top:10px;">
+      <div class="row">
+        <label>Giá tiền cơ bản (giá dịch vụ)</label>
+        <input type="number" id="basePrice" step="1" value="20000" />
+        <label>Giá cơ bản cho người giúp việc</label>
+        <input type="number" id="baseHelper" step="1" value="7000" />
+      </div>
+
+      <div class="row">
+        <label>Hệ số chi phí cho người giúp việc (HS chi phí ngv)</label>
+        <input type="number" id="hsHelperCost" step="0.1" value="2" />
+        <label>Hệ số dịch vụ (HS dịch vụ)</label>
+        <input type="number" id="hsService" step="0.1" value="1.2" />
+      </div>
+
+      <div class="row">
+        <label>Hệ số ngoài giờ (HS ngoài giờ)</label>
+        <input type="number" id="hsOvertime" step="0.01" value="1.3" />
+        <label>Hệ số cuối tuần (HS cuối tuần)</label>
+        <input type="number" id="hsWeekend" step="0.01" value="1.4" />
+        <label>Hệ số lễ (HS lễ)</label>
+        <input type="number" id="hsHoliday" step="0.01" value="1.5" />
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <label>Tổng thời gian làm việc (giờ)</label>
+        <input type="number" id="totalHours" step="0.1" value="5" />
+        <label>Giờ ngoài giờ T1 (giờ)</label>
+        <input type="number" id="overtimeHours" step="0.1" value="0" />
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <label><input type="checkbox" id="isWeekend" /> Đây là cuối tuần?</label>
+        <label><input type="checkbox" id="isHoliday" /> Đây là ngày lễ?</label>
+      </div>
+
+      <div style="margin-top:10px;">
+        <button class="btn" id="computeBtn">Tính tiền</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="outputCard" style="display:none;">
+    <h2>Kết quả</h2>
+    <div id="breakdown"></div>
+    <div class="result">
+      <strong>Tổng tiền (khách trả):</strong> <span id="totalFormatted"></span><br/>
+      <strong>Chi phí trả người giúp việc:</strong> <span id="helperFormatted"></span>
+    </div>
+
+    <h3>Chi tiết (công thức)</h3>
+    <pre id="formula"></pre>
+  </div>
+
+  <script>
+    // Helper format
+    function vn(x){ return new Intl.NumberFormat('vi-VN').format(Math.round(x)); }
+
+    const presetEl = document.getElementById('preset');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const inputs = {
+      basePrice: document.getElementById('basePrice'),
+      baseHelper: document.getElementById('baseHelper'),
+      hsHelperCost: document.getElementById('hsHelperCost'),
+      hsService: document.getElementById('hsService'),
+      hsOvertime: document.getElementById('hsOvertime'),
+      hsWeekend: document.getElementById('hsWeekend'),
+      hsHoliday: document.getElementById('hsHoliday'),
+      totalHours: document.getElementById('totalHours'),
+      overtimeHours: document.getElementById('overtimeHours'),
+      isWeekend: document.getElementById('isWeekend'),
+      isHoliday: document.getElementById('isHoliday'),
+    };
+
+    // Presets based on uploaded file sample (values & expected scenarios). See file for sample outputs. :contentReference[oaicite:1]{index=1}
+    const presets = {
+      1: { basePrice:20000, baseHelper:7000, hsHelperCost:2, hsService:1.2, hsOvertime:1.3, hsWeekend:1, hsHoliday:1, totalHours:5, overtimeHours:0, isWeekend:false, isHoliday:false },
+      2: { basePrice:20000, baseHelper:7000, hsHelperCost:2, hsService:1.2, hsOvertime:1.3, hsWeekend:1, hsHoliday:1, totalHours:5, overtimeHours:2, isWeekend:false, isHoliday:false },
+      3: { basePrice:20000, baseHelper:7000, hsHelperCost:2, hsService:1.2, hsOvertime:1.3, hsWeekend:1, hsHoliday:1.5, totalHours:5, overtimeHours:0, isWeekend:false, isHoliday:true },
+      4: { basePrice:20000, baseHelper:7000, hsHelperCost:2, hsService:1.2, hsOvertime:1.3, hsWeekend:1, hsHoliday:1.5, totalHours:5, overtimeHours:2, isWeekend:false, isHoliday:true },
+      5: { basePrice:20000, baseHelper:7000, hsHelperCost:2, hsService:1.2, hsOvertime:1.3, hsWeekend:1.4, hsHoliday:1, totalHours:5, overtimeHours:0, isWeekend:true, isHoliday:false },
+      6: { basePrice:20000, baseHelper:7000, hsHelperCost:2, hsService:1.2, hsOvertime:1.3, hsWeekend:1.4, hsHoliday:1, totalHours:5, overtimeHours:2, isWeekend:true, isHoliday:false },
+    };
+
+    presetEl.addEventListener('change', e=>{
+      const v = e.target.value;
+      if(!v) return;
+      const p = presets[v];
+      Object.keys(p).forEach(k => {
+        if(inputs[k]){
+          if(typeof inputs[k].checked === 'boolean') inputs[k].checked = p[k];
+          else inputs[k].value = p[k];
+        }
+      });
+      compute();
+    });
+
+    resetBtn.addEventListener('click', ()=>{
+      // restore default values like initial ones
+      inputs.basePrice.value = 20000;
+      inputs.baseHelper.value = 7000;
+      inputs.hsHelperCost.value = 2;
+      inputs.hsService.value = 1.2;
+      inputs.hsOvertime.value = 1.3;
+      inputs.hsWeekend.value = 1.4;
+      inputs.hsHoliday.value = 1.5;
+      inputs.totalHours.value = 5;
+      inputs.overtimeHours.value = 0;
+      inputs.isWeekend.checked = false;
+      inputs.isHoliday.checked = false;
+      document.getElementById('outputCard').style.display = 'none';
+      presetEl.value = "";
+    });
+
+    document.getElementById('computeBtn').addEventListener('click', compute);
+
+    function compute(){
+      // read inputs
+      const basePrice = parseFloat(inputs.basePrice.value) || 0;
+      const baseHelper = parseFloat(inputs.baseHelper.value) || 0;
+      const hsHelperCost = parseFloat(inputs.hsHelperCost.value) || 1;
+      const hsService = parseFloat(inputs.hsService.value) || 1;
+      const hsOvertime = parseFloat(inputs.hsOvertime.value) || 1;
+      const hsWeekend = parseFloat(inputs.hsWeekend.value) || 1;
+      const hsHoliday = parseFloat(inputs.hsHoliday.value) || 1;
+      const totalHours = parseFloat(inputs.totalHours.value) || 0;
+      let overtimeHours = parseFloat(inputs.overtimeHours.value) || 0;
+      const isWeekend = inputs.isWeekend.checked;
+      const isHoliday = inputs.isHoliday.checked;
+
+      // Ensure overtime not exceed total
+      if(overtimeHours > totalHours) overtimeHours = totalHours;
+
+      // T1 = overtimeHours
+      const T1 = overtimeHours;
+      // T2 = remaining hours
+      const T2 = Math.max(0, totalHours - T1);
+
+      // HS khác = max of applicable other coefficients (cuối tuần, lễ, ...). If none, default 1.
+      let candidates = [1];
+      if(isWeekend) candidates.push(hsWeekend);
+      if(isHoliday) candidates.push(hsHoliday);
+      // if there are other "other" coefficients you can add here
+      const hsOther = Math.max(...candidates);
+
+      // Formula:
+      // Tổng tiền = basePrice * hsService * [ (hsOvertime * hsOther * T1) + (hsOther * T2) ]
+      const total = basePrice * hsService * ( (hsOvertime * hsOther * T1) + (hsOther * T2) );
+
+      // Chi phí cho ngv:
+      // Chi phí = baseHelper * hsService * hsHelperCost * ( (hsOvertime * hsOther * T1) + (hsOther * T2) )
+      const helperCost = baseHelper * hsService * hsHelperCost * ( (hsOvertime * hsOther * T1) + (hsOther * T2) );
+
+      // Display
+      document.getElementById('outputCard').style.display = 'block';
+      document.getElementById('totalFormatted').textContent = vn(total) + ' đ';
+      document.getElementById('helperFormatted').textContent = vn(helperCost) + ' đ';
+
+      // Breakdown text
+      const breakdown = `
+- Tổng giờ: ${totalHours} (T1 ngoài giờ = ${T1}, T2 bình thường = ${T2})
+- Hệ số:
++ HS dịch vụ = ${hsService}
++  HS ngoài giờ = ${hsOvertime}
++  HS cuối tuần (nếu có) = ${hsWeekend}
++  HS lễ (nếu có) = ${hsHoliday}
++  HS khác (lấy max của cuối tuần/lễ/...) = ${hsOther}
+- Công thức dùng:
+  + Tổng tiền = basePrice * HS_dv * [ (HS_ngoai_gio * HS_khac * T1) + (HS_khac * T2) ]
+  + Chi phí ngv = baseHelper * HS_dv * HS_chiphi_ngv * [ (HS_ngoai_gio * HS_khac * T1) + (HS_khac * T2) ]
+- Bạn nhập:
+  + basePrice = ${basePrice}
+  + baseHelper = ${baseHelper}
+  + HS_chiphi_ngv = ${hsHelperCost}
+
+=> Vậy:
+  - Tổng tiền = ${basePrice} * ${hsService} * ( (${hsOvertime} * ${hsOther} * ${T1}) + (${hsOther} * ${T2}) ) = ${vn(total)} đ
+  - Chi phí ngv = ${baseHelper} * ${hsService} * ${hsHelperCost} * ( (${hsOvertime} * ${hsOther} * ${T1}) + (${hsOther} * ${T2}) ) = ${vn(helperCost)} đ
+      `;
+      document.getElementById('breakdown').innerText = breakdown;
+      document.getElementById('formula').textContent = `Công thức (như file):\nTổng tiền = giá cơ bản * HS dịch vụ * [(HS ngoài giờ * HS khác * T1) + (HS khác * T2)]\nChi phí = giá cơ bản ngv * HS dịch vụ * HS chi phí ngv * [(HS ngoài giờ * HS khác * T1) + (HS khác * T2)]\n\n(HS khác = max(các hệ số: cuối tuần, lễ, ...; nếu không có -> 1))`;
+    }
+
+    // auto compute initial
+    compute();
+  </script>
+</body>
+</html>
